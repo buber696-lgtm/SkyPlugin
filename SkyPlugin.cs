@@ -1,4 +1,3 @@
-
 using System.IO;
 using System.Reflection;
 using OpenKogama.Api;
@@ -9,7 +8,7 @@ public sealed class SkyPlugin : IPlugin
 {
     private const string TexturesDir = "plugins/data/textures";
 
-    public void Initialize(IServer server)
+    public void Load(IServer server)
     {
         ApplyRealLifeSkyAndTextures(server);
     }
