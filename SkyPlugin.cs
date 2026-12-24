@@ -1,4 +1,6 @@
+using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using OpenKogama.Api;
 
@@ -10,17 +12,19 @@ public sealed class SkyPlugin : IPlugin
 
     public void Load(IServer server)
     {
-        ApplyRealLifeSkyAndTextures(server);
-    }
-
-    public static void ApplyRealLifeSkyAndTextures(IServer server)
-    {
         if (server is null)
             return;
+
+        Log($"[SkyPlugin] Start. Server type: {server.GetType().FullName}");
+        LogMembers("Server", server);
 
         object? theme =
             GetProp(server, "Theme") ??
             GetProp(GetProp(server, "World"), "Theme");
+
+        Log($"[SkyPlugin] Theme found: {theme?.GetType().FullName ?? "NULL"}");
+        if (theme is not null)
+            LogMembers("Theme", theme);
 
         object? settings = GetProp(theme, "Settings") ?? theme;
         if (settings is not null)
@@ -38,10 +42,18 @@ public sealed class SkyPlugin : IPlugin
             TrySet(settings, "SunLightContrast", 1.45f);
         }
 
-        if (!Directory.Exists(TexturesDir))
-            return;
+        string fullDir = Path.GetFullPath(TexturesDir);
+        Log($"[SkyPlugin] Checking textures dir: {fullDir} (exists={Directory.Exists(fullDir)})");
 
-        var pngFiles = Directory.GetFiles(TexturesDir, "*.png", SearchOption.TopDirectoryOnly);
+        if (!Directory.Exists(fullDir))
+        {
+            Directory.CreateDirectory(fullDir);
+            Log("[SkyPlugin] Created textures folder. Put .png files there and restart.");
+            return;
+        }
+
+        var pngFiles = Directory.GetFiles(fullDir, "*.png", SearchOption.TopDirectoryOnly);
+        Log($"[SkyPlugin] PNG count: {pngFiles.Length}");
         if (pngFiles.Length == 0)
             return;
 
@@ -50,18 +62,20 @@ public sealed class SkyPlugin : IPlugin
             GetProp(server, "Bundles") ??
             GetProp(server, "Assets");
 
-        if (texturesTarget is null)
-            return;
+        Log($"[SkyPlugin] TexturesTarget: {texturesTarget?.GetType().FullName ?? "NULL"}");
+        if (texturesTarget is not null)
+            LogMembers("TexturesTarget", texturesTarget);
 
         foreach (var file in pngFiles)
         {
             string key = Path.GetFileNameWithoutExtension(file);
             byte[] bytes = File.ReadAllBytes(file);
-            TryInjectTexture(texturesTarget, key, file, bytes);
+            bool ok = texturesTarget is not null && TryInjectTexture(texturesTarget, key, file, bytes);
+            Log($"[SkyPlugin] Texture '{key}' ({bytes.Length} B) -> injected={ok}");
         }
     }
 
-    private static void TryInjectTexture(object target, string key, string path, byte[] bytes)
+    private static bool TryInjectTexture(object target, string key, string path, byte[] bytes)
     {
         var type = target.GetType();
 
@@ -77,18 +91,34 @@ public sealed class SkyPlugin : IPlugin
                 if (pars.Length == 2 && pars[0].ParameterType == typeof(string) && pars[1].ParameterType == typeof(byte[]))
                 {
                     method.Invoke(target, new object[] { key, bytes });
-                    return;
+                    return true;
                 }
                 if (pars.Length == 2 && pars[0].ParameterType == typeof(string) && pars[1].ParameterType == typeof(string))
                 {
                     method.Invoke(target, new object[] { key, path });
-                    return;
+                    return true;
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Log($"[SkyPlugin] {methodName} failed for '{key}': {ex.GetBaseException().Message}");
             }
         }
+        return false;
+    }
+
+    private static void LogMembers(string label, object obj)
+    {
+        var props = obj.GetType()
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Select(p => p.Name);
+        var methods = obj.GetType()
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Select(m => m.Name)
+            .Distinct();
+
+        Log($"[SkyPlugin] {label} props: {string.Join(", ", props)}");
+        Log($"[SkyPlugin] {label} methods: {string.Join(", ", methods)}");
     }
 
     private static object? GetProp(object? target, string name) =>
@@ -104,9 +134,13 @@ public sealed class SkyPlugin : IPlugin
         {
             var converted = Convert.ChangeType(value, Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType);
             prop.SetValue(target, converted);
+            Log($"[SkyPlugin] Set {name} = {converted}");
         }
-        catch
+        catch (Exception ex)
         {
+            Log($"[SkyPlugin] Failed set {name}: {ex.GetBaseException().Message}");
         }
     }
+
+    private static void Log(string message) => Console.WriteLine(message);
 }
