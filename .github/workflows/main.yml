@@ -1,0 +1,26 @@
+name: Build SkyPlugin
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SkyPlugin
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build SkyPlugin
+        run: dotnet build SkyPlugin.csproj -c Release -o out
+
+      - name: Upload SkyPlugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkyPlugin
+          path: out/SkyPlugin.dll
